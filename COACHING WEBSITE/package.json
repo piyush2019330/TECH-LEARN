@@ -1,0 +1,17 @@
+{
+  "name": "techlearn",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tech Learn coaching website: static site, API and SQL database",
+  "scripts": {
+    "start": "node local-server.js",
+    "setup": "node scripts/setup.js",
+    "test": "node test/run.js"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.10.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

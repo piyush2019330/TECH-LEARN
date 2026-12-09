@@ -1,0 +1,57 @@
+// Smoke test for the API (memory database). Start test/server.js first.
+const base = 'http://localhost:' + (process.env.PORT || 3000) + '/api';
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const call = async (p, method, body, token) => {
+  const r = await fetch(base + p, { method, headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}), body: body ? JSON.stringify(body) : undefined });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  return { s: r.status, j };
+};
+(async () => {
+  let r = await call('/enquiry', 'POST', { type: 'demo', name: 'Riya', email: 'riya@example.com', course: 'Python' });
+  ok(r.s === 200, 'demo enquiry saved');
+  r = await call('/enquiry', 'POST', { type: 'demo', name: 'Riya', email: 'bad', course: 'Python' });
+  ok(r.s === 400, 'bad email rejected');
+  r = await call('/enquiry', 'POST', { type: 'feedback', name: 'Aman', course: 'SQL', rating: 5, message: 'Very clear classes and good practice.', consent: true });
+  ok(r.s === 200, 'feedback saved');
+  r = await call('/enquiry', 'POST', { type: 'feedback', name: 'Aman', course: 'SQL', rating: 5, message: 'Very clear classes and good practice.', consent: false });
+  ok(r.s === 400, 'feedback without permission rejected');
+  r = await call('/reviews', 'GET');
+  ok(r.s === 200 && r.j.reviews.length === 0, 'pending review is NOT public');
+  r = await call('/login', 'POST', { role: 'admin', username: 'admin', password: 'wrong' });
+  ok(r.s === 401, 'wrong admin password rejected');
+  r = await call('/login', 'POST', { role: 'admin', username: 'admin', password: process.env.ADMIN_PASSWORD || 'test1234' });
+  ok(r.s === 200 && r.j.token, 'admin login works');
+  const A = r.j.token;
+  r = await call('/admin/students', 'GET');
+  ok(r.s === 401, 'admin API blocked without token');
+  r = await call('/admin/students', 'POST', { name: 'Test Student', username: 'Test1', password: 'secret1', course: 'Python', progress: 20 }, A);
+  ok(r.s === 200 && !r.j.student.password_hash, 'student created, hash not leaked');
+  const sid = r.j.student.id;
+  r = await call('/admin/students', 'POST', { name: 'Dup', username: 'test1', password: 'secret1', course: 'SQL' }, A);
+  ok(r.s === 409, 'duplicate username rejected');
+  r = await call('/login', 'POST', { role: 'student', username: 'test1', password: 'bad' });
+  ok(r.s === 401, 'wrong student password rejected');
+  r = await call('/login', 'POST', { role: 'student', username: 'test1', password: 'secret1' });
+  ok(r.s === 200 && r.j.progress === 20, 'student login works');
+  const S = r.j.token;
+  r = await call('/admin/students', 'GET', null, S);
+  ok(r.s === 401, 'student token cannot use admin API');
+  r = await call('/admin/students', 'PATCH', { id: sid, progress: 55 }, A);
+  ok(r.s === 200, 'admin updates progress');
+  r = await call('/me', 'GET', null, S);
+  ok(r.s === 200 && r.j.progress === 55, 'student sees updated progress');
+  r = await call('/admin/reviews', 'GET', null, A);
+  ok(r.j.reviews.length === 1 && r.j.reviews[0].approved === false, 'admin sees pending review');
+  r = await call('/admin/reviews', 'PATCH', { id: r.j.reviews[0].id, approved: true }, A);
+  r = await call('/reviews', 'GET');
+  ok(r.j.reviews.length === 1 && r.j.reviews[0].n === 'Aman', 'approved review is public');
+  r = await call('/admin/enquiries', 'GET', null, A);
+  ok(r.j.enquiries.length === 2, 'admin sees enquiries');
+  r = await call('/admin/enquiries', 'PATCH', { id: r.j.enquiries[0].id, status: 'contacted' }, A);
+  ok(r.s === 200, 'enquiry status updated');
+  r = await call('/admin/students', 'DELETE', { id: sid }, A);
+  ok(r.s === 200, 'student deleted');
+  console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
+  process.exit(fails ? 1 : 0);
+})();
